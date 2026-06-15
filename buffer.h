@@ -1,0 +1,48 @@
+#ifndef BUFFER_H
+#define BUFFER_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+struct Buffer {
+	uint8_t *buffer_begin = NULL;
+	uint8_t *buffer_end = NULL;
+	uint8_t *data_begin = NULL;
+	uint8_t *data_end = NULL;
+
+	Buffer() = default;
+	Buffer(const Buffer &) = delete;
+	Buffer &operator=(const Buffer &) = delete;
+
+	~Buffer() { free(buffer_begin); }
+
+	size_t size() const {
+		return data_begin == NULL ? 0 : (size_t)(data_end - data_begin);
+	}
+
+	size_t capacity() const {
+		return buffer_begin == NULL ? 0 : (size_t)(buffer_end - buffer_begin);
+	}
+
+	size_t front_space() const {
+		return buffer_begin == NULL ? 0 : (size_t)(data_begin - buffer_begin);
+	}
+
+	size_t back_space() const {
+		return buffer_begin == NULL ? 0 : (size_t)(buffer_end - data_end);
+	}
+
+	bool empty() const { return size() == 0; }
+
+	uint8_t *bytes() { return data_begin; }
+
+	const uint8_t *bytes() const { return data_begin; }
+};
+
+void buffer_clear(Buffer *buf);
+bool buffer_make_room(Buffer *buf, size_t len);
+bool buffer_append(Buffer *buf, const uint8_t *data, size_t len);
+void buffer_consume(Buffer *buf, size_t n);
+
+#endif

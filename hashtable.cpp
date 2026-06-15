@@ -1,0 +1,77 @@
+#include "hashtable.h"
+#include <cstdlib>
+
+const size_t k_rehashing_work = 128; // 搬运的次数
+
+static HNode *h_detach(HTab *tab, HNode **from) {
+	HNode *node = *from;
+	*from = node->next;
+	tab->size--;
+	return node;
+}
+
+static void h_insert(HTab *targetTab, HNode *node) {
+	size_t idx = node->hcode & targetTab->mask; // 取模，得到bucket的index
+												// 头插法
+	// targetTab->tab[idx] -> A -> B -> NULL
+	node->next =
+		targetTab
+			->tab[idx]; // node->next指向原来的头结点, 即node -> A -> B -> NULL
+	targetTab->tab[idx] = node; // targetTab->tab[idx] -> node -> A -> B -> NULL
+	targetTab->size++;
+}
+
+static void hm_help_rehashing(HMap *hmap) {
+	size_t nwork = 0;
+	while (nwork < k_rehashing_work && hmap->older.size > 0) {
+		// find a non-empty slot
+		// migrate_pos：第几个bucket
+		HNode **from = &hmap->older.tab[hmap->migrate_pos];
+		if (!*from) {
+			hmap->migrate_pos++;
+			continue; // empty slot
+		}
+		// move the first list item to the newer table
+		h_insert(&hmap->newer, h_detach(&hmap->older, from));
+		nwork++;
+	}
+	// discard the old table if done
+	if (hmap->older.size == 0 && hmap->older.tab) {
+		free(hmap->older.tab);
+		hmap->older = HTab{};
+	}
+}
+
+static HNode **h_lookup(HTab *htab, HNode *key, bool (*eq)(HNode *, HNode *)) {
+	if (!htab->tab) {
+		return NULL;
+	}
+	size_t idx = key->hcode & htab->mask;
+	HNode **cur =
+		&htab->tab[idx]; // get the pointer of the corrosponding bucket which
+						 // points to the head of the linked list
+	while (*cur) {
+		if ((*cur)->hcode == key->hcode && eq(*cur, key)) {
+			return cur;
+		}
+		cur = &(*cur)->next;
+	}
+	return NULL;
+}
+
+HNode *hm_lookup(HMap *hmap, HNode *key, bool (*eq)(HNode *, HNode *)) {
+	hm_help_rehashing(hmap);
+	HNode **from = h_lookup(&hmap->newer, key, eq);
+	if (!from) {
+		from = h_lookup(&hmap->older, key, eq);
+	}
+	return from ? *from : NULL;
+}
+
+size_t hm_size(HMap *hmap) { return hmap->newer.size + hmap->older.size; }
+
+void hm_clear(HMap *hmap) {
+	free(hmap->newer.tab);
+	free(hmap->older.tab);
+	*hmap = HMap{};
+}
