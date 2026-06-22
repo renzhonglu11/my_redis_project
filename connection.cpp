@@ -1,6 +1,7 @@
 #include "connection.h"
 
 #include "io.h"
+#include "kv_store.h"
 #include "logger.h"
 #include "protocol.h"
 #include "server_request.h"
@@ -19,6 +20,33 @@ static const size_t MAX_READ_PER_CALL = 64 * 1024;
 
 static void handle_write_nonblocking(Conn *conn);
 
+static bool response_begin(Buffer &out, size_t *header) {
+	*header = out.size();		   // message header position
+	return buf_append_u32(out, 0); // reserve space
+}
+
+static size_t response_size(Buffer &out, size_t header) {
+	// header + 4 = the start position of the response body
+	return out.size() - header - 4;
+}
+
+static bool response_end(Buffer &out, size_t header) {
+	size_t msg_size = response_size(out, header);
+	// body 太大：截断到 header + 4
+	if (msg_size > MAX_MSG_SIZE) {
+		if (!out.resize(header + 4) || !out_err(out, 1, "response too large")) {
+			return false;
+		}
+		msg_size = response_size(out, header);
+		if (msg_size > MAX_MSG_SIZE) {
+			return false;
+		}
+	}
+	uint32_t net_msg_size = htonl((uint32_t)msg_size);
+	memcpy(out.bytes() + header, &net_msg_size, 4);
+	return true;
+}
+
 static void process_request(Conn *conn, uint32_t body_len) {
 	if (body_len > MAX_MSG_SIZE) {
 		conn->want_close = true;
@@ -35,9 +63,10 @@ static void process_request(Conn *conn, uint32_t body_len) {
 	log_message(LogLevel::Info, "request parsed: fd=%d args=%zu body_len=%u",
 				conn->fd, cmd.size(), body_len);
 
-	Response response;
-	do_request(cmd, response);
-	if (!make_response(response, &conn->outgoing)) {
+	size_t response_header = 0;
+	if (!response_begin(conn->outgoing, &response_header) ||
+		!do_request(cmd, conn->outgoing) ||
+		!response_end(conn->outgoing, response_header)) {
 		log_message(LogLevel::Error, "failed to encode response: fd=%d",
 					conn->fd);
 		conn->want_close = true;
