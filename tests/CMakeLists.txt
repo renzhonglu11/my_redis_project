@@ -9,3 +9,9 @@ target_link_libraries(hashtable_test PRIVATE redis_common)
 target_compile_options(hashtable_test PRIVATE -Wall -Wextra -pedantic)
 
 add_test(NAME hashtable_test COMMAND hashtable_test)
+
+add_executable(kv_store_test kv_store_test.cpp)
+target_link_libraries(kv_store_test PRIVATE redis_common)
+target_compile_options(kv_store_test PRIVATE -Wall -Wextra -pedantic)
+
+add_test(NAME kv_store_test COMMAND kv_store_test)

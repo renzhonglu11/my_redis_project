@@ -12,6 +12,7 @@ add_library(redis_common STATIC
 	buffer.cpp
 	connection.cpp
 	io.cpp
+	kv_store.cpp
 	protocol.cpp
 	server_request.cpp
 	hashtable.cpp
@@ -32,6 +33,10 @@ add_executable(pipeline_client pipeline_client.cpp)
 target_link_libraries(pipeline_client PRIVATE redis_common)
 target_compile_options(pipeline_client PRIVATE -Wall -Wextra -pedantic)
 
+add_executable(kv_client kv_client.cpp)
+target_link_libraries(kv_client PRIVATE redis_common)
+target_compile_options(kv_client PRIVATE -Wall -Wextra -pedantic)
+
 enable_testing()
 
 add_subdirectory(tests)
@@ -51,6 +56,12 @@ add_custom_target(run-client
 add_custom_target(run-pipeline-client
 	COMMAND pipeline_client ${PORT}
 	DEPENDS pipeline_client
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+
+add_custom_target(run-kv-client
+	COMMAND kv_client ${PORT}
+	DEPENDS kv_client
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
