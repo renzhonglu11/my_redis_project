@@ -35,14 +35,23 @@ struct Buffer {
 
 	bool empty() const { return size() == 0; }
 
+	bool resize(size_t len);
+
 	uint8_t *bytes() { return data_begin; }
 
 	const uint8_t *bytes() const { return data_begin; }
 };
 
 void buffer_clear(Buffer *buf);
+bool buffer_resize(Buffer *buf, size_t len);
 bool buffer_make_room(Buffer *buf, size_t len);
 bool buffer_append(Buffer *buf, const uint8_t *data, size_t len);
 void buffer_consume(Buffer *buf, size_t n);
+
+// helpers for serializing primitive types
+bool buf_append_u8(Buffer &buf, uint8_t data);
+bool buf_append_u32(Buffer &buf, uint32_t data);
+bool buf_append_i64(Buffer &buf, int64_t data);
+bool buf_append_dbl(Buffer &buf, double data);
 
 #endif

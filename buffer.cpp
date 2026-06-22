@@ -2,9 +2,24 @@
 
 #include <string.h>
 
+bool Buffer::resize(size_t len) { return buffer_resize(this, len); }
+
 void buffer_clear(Buffer *buf) {
 	buf->data_begin = buf->buffer_begin;
 	buf->data_end = buf->buffer_begin;
+}
+
+bool buffer_resize(Buffer *buf, size_t len) {
+	size_t data_len = buf->size();
+	if (len > data_len) {
+		return false;
+	}
+
+	buf->data_end = buf->data_begin + len;
+	if (len == 0) {
+		buffer_clear(buf);
+	}
+	return true;
 }
 
 bool buffer_make_room(Buffer *buf, size_t len) {
@@ -74,4 +89,18 @@ void buffer_consume(Buffer *buf, size_t n) {
 	if (buf->data_begin == buf->data_end) {
 		buffer_clear(buf);
 	}
+}
+
+// help functions for the serialization
+bool buf_append_u8(Buffer &buf, uint8_t data) {
+	return buffer_append(&buf, &data, 1);
+}
+bool buf_append_u32(Buffer &buf, uint32_t data) {
+	return buffer_append(&buf, (const uint8_t *)&data, 4);
+}
+bool buf_append_i64(Buffer &buf, int64_t data) {
+	return buffer_append(&buf, (const uint8_t *)&data, 8);
+}
+bool buf_append_dbl(Buffer &buf, double data) {
+	return buffer_append(&buf, (const uint8_t *)&data, 8);
 }
