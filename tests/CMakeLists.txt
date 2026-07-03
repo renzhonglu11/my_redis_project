@@ -15,3 +15,9 @@ target_link_libraries(kv_store_test PRIVATE redis_common)
 target_compile_options(kv_store_test PRIVATE -Wall -Wextra -pedantic)
 
 add_test(NAME kv_store_test COMMAND kv_store_test)
+
+add_executable(avl_test avl_test.cpp)
+target_link_libraries(avl_test PRIVATE redis_common)
+target_compile_options(avl_test PRIVATE -Wall -Wextra -pedantic)
+
+add_test(NAME avl_test COMMAND avl_test)
