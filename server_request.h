@@ -10,6 +10,6 @@
 
 int32_t parse_req(const uint8_t *data, size_t len,
 				  std::vector<std::string> &out);
-bool do_request(std::vector<std::string> &cmd, Buffer &out);
+bool do_request(const std::vector<std::string> &cmd, Buffer &out);
 
 #endif
