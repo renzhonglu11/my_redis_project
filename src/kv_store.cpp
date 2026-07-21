@@ -3,6 +3,7 @@
 #include "hashtable.h"
 #include "logger.h"
 #include "protocol.h"
+#include "server_data.h"
 #include "utils.h"
 #include "zset.h"
 
@@ -41,11 +42,6 @@ struct LookupKey {
 	std::string_view key;
 };
 
-struct Database {
-	HMap entries;
-};
-
-Database g_database;
 ZSet g_empty_zset;
 
 Entry *entry_from_node(HNode *node) {
@@ -70,7 +66,7 @@ bool entry_equals(HNode *node, HNode *key) {
 
 Entry *find_entry(std::string_view key) {
 	LookupKey lookup = make_lookup_key(key);
-	HNode *node = hm_lookup(&g_database.entries, &lookup.node, &entry_equals);
+	HNode *node = hm_lookup(&g_data.db, &lookup.node, &entry_equals);
 	return node ? entry_from_node(node) : nullptr;
 }
 
@@ -81,13 +77,13 @@ Entry *insert_entry(std::string_view key, ValueType type) {
 	entry->node.hcode =
 		str_hash(reinterpret_cast<const uint8_t *>(entry->key.data()),
 				 entry->key.size());
-	hm_insert(&g_database.entries, &entry->node);
+	hm_insert(&g_data.db, &entry->node);
 	return entry;
 }
 
 Entry *detach_entry(std::string_view key) {
 	LookupKey lookup = make_lookup_key(key);
-	HNode *node = hm_delete(&g_database.entries, &lookup.node, &entry_equals);
+	HNode *node = hm_delete(&g_data.db, &lookup.node, &entry_equals);
 	return node ? entry_from_node(node) : nullptr;
 }
 
@@ -216,14 +212,14 @@ bool do_del(const std::vector<std::string> &cmd, Buffer &out) {
 }
 
 bool do_keys(const std::vector<std::string> &, Buffer &out) {
-	const size_t key_count = hm_size(&g_database.entries);
+	const size_t key_count = hm_size(&g_data.db);
 	if (key_count > UINT32_MAX) {
 		return false;
 	}
 
 	log_message(LogLevel::Info, "KEYS -> %zu", key_count);
 	return out_array(out, static_cast<uint32_t>(key_count)) &&
-		   hm_foreach(&g_database.entries, &append_key, &out);
+		   hm_foreach(&g_data.db, &append_key, &out);
 }
 
 bool do_zadd(const std::vector<std::string> &cmd, Buffer &out) {
@@ -286,8 +282,7 @@ bool do_zrank(const std::vector<std::string> &cmd, Buffer &out) {
 bool do_zcount(const std::vector<std::string> &cmd, Buffer &out) {
 	double min_score = 0;
 	double max_score = 0;
-	if (!parse_double(cmd[2], min_score) ||
-		!parse_double(cmd[3], max_score)) {
+	if (!parse_double(cmd[2], min_score) || !parse_double(cmd[3], max_score)) {
 		return out_err(out, ERR_BAD_ARGUMENT, "invalid min or max");
 	}
 

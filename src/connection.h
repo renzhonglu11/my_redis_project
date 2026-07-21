@@ -2,6 +2,8 @@
 #define CONNECTION_H
 
 #include "buffer.h"
+#include "list.h"
+#include <cstdint>
 
 enum class IoMode {
 	Blocking,
@@ -17,9 +19,14 @@ struct Conn {
 
 	Buffer incoming;
 	Buffer outgoing;
+
+	// timer
+	uint64_t last_active_ms = 0;
+	DList idle_node; // for idle list
 };
 
-void handle_read(Conn *conn, IoMode io_mode);
-void handle_write(Conn *conn, IoMode io_mode);
+// Return true when at least one byte was transferred.
+bool handle_read(Conn *conn, IoMode io_mode);
+bool handle_write(Conn *conn, IoMode io_mode);
 
 #endif

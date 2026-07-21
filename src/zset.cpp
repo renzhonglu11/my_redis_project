@@ -6,10 +6,6 @@
 #include "utils.h"
 #include "zset.h"
 
-// intrusive data structure
-#define container_of(ptr, type, member)                                        \
-	((type *)((char *)(ptr)-offsetof(type, member)))
-
 // a helper structure for the hashtable lookup
 struct HKey {
 	HNode node;

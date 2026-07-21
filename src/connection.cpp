@@ -18,7 +18,7 @@
 static const size_t IO_BUFFER_SIZE = 16 * 1024;
 static const size_t MAX_READ_PER_CALL = 64 * 1024;
 
-static void handle_write_nonblocking(Conn *conn);
+static bool handle_write_nonblocking(Conn *conn);
 
 static bool response_begin(Buffer &out, size_t *header) {
 	*header = out.size();		   // message header position
@@ -94,13 +94,13 @@ static void process_complete_requests(Conn *conn) {
 	}
 }
 
-static void handle_read_blocking(Conn *conn) {
+static bool handle_read_blocking(Conn *conn) {
 	std::vector<uint8_t> rbuffer(4);
 	int32_t header_read = read_full(conn->fd, rbuffer.data(), 4);
 	if (header_read == -1) {
 		log_errno(LogLevel::Error, "read header");
 		conn->want_close = true;
-		return;
+		return false;
 	}
 
 	if (header_read != 4) {
@@ -108,7 +108,7 @@ static void handle_read_blocking(Conn *conn) {
 					"client closed before full message header: fd=%d read=%d",
 					conn->fd, header_read);
 		conn->want_close = true;
-		return;
+		return false;
 	}
 
 	uint32_t len = 0;
@@ -120,7 +120,7 @@ static void handle_read_blocking(Conn *conn) {
 					"request frame too large: body_len=%u max=%zu", len,
 					MAX_MSG_SIZE);
 		conn->want_close = true;
-		return;
+		return false;
 	}
 
 	rbuffer.resize(4 + len);
@@ -128,7 +128,7 @@ static void handle_read_blocking(Conn *conn) {
 	if (body_read == -1) {
 		log_errno(LogLevel::Error, "read body");
 		conn->want_close = true;
-		return;
+		return false;
 	}
 
 	if (body_read != (int32_t)len) {
@@ -137,37 +137,40 @@ static void handle_read_blocking(Conn *conn) {
 			"client closed before full message body: fd=%d expected=%u read=%d",
 			conn->fd, len, body_read);
 		conn->want_close = true;
-		return;
+		return false;
 	}
 
 	buffer_clear(&conn->incoming);
 	if (!buffer_append(&conn->incoming, rbuffer.data(), rbuffer.size())) {
 		conn->want_close = true;
-		return;
+		return false;
 	}
 	process_request(conn, len);
+	return true;
 }
 
-static void handle_read_nonblocking(Conn *conn) {
+static bool handle_read_nonblocking(Conn *conn) {
 	size_t current_read = 0;
+	bool made_progress = false;
 	while (current_read < MAX_READ_PER_CALL) {
 		uint8_t buffer[IO_BUFFER_SIZE];
 		// read data into a temporary buffer
 		ssize_t bytes_read = read(conn->fd, buffer, sizeof(buffer));
 		if (bytes_read > 0) {
+			made_progress = true;
 			if (!buffer_append(&conn->incoming, buffer, (size_t)bytes_read)) {
 				conn->want_close = true;
-				return;
+				return made_progress;
 			}
 			process_complete_requests(conn);
 			if (conn->want_close) {
-				return;
+				return made_progress;
 			}
 			if (!conn->outgoing.empty()) {
 				conn->want_write = true;
-				handle_write_nonblocking(conn);
+				(void)handle_write_nonblocking(conn);
 				if (conn->want_close) {
-					return;
+					return made_progress;
 				}
 			}
 
@@ -177,53 +180,56 @@ static void handle_read_nonblocking(Conn *conn) {
 
 		if (bytes_read == 0) {
 			conn->want_close = true;
-			return;
+			return made_progress;
 		}
 		if (errno == EINTR) {
 			continue;
 		}
 		if (errno == EAGAIN || errno == EWOULDBLOCK) {
-			return;
+			return made_progress;
 		}
 
 		log_errno(LogLevel::Error, "read");
 		conn->want_close = true;
-		return;
+		return made_progress;
 	}
+	return made_progress;
 }
 
-void handle_read(Conn *conn, IoMode io_mode) {
+bool handle_read(Conn *conn, IoMode io_mode) {
 	if (io_mode == IoMode::NonBlocking) {
-		handle_read_nonblocking(conn);
-	} else {
-		handle_read_blocking(conn);
+		return handle_read_nonblocking(conn);
 	}
+	return handle_read_blocking(conn);
 }
 
-static void handle_write_blocking(Conn *conn) {
+static bool handle_write_blocking(Conn *conn) {
 	if (conn->outgoing.empty()) {
 		conn->want_write = false;
 		conn->want_close = true;
-		return;
+		return false;
 	}
 
 	if (write_full(conn->fd, conn->outgoing.bytes(), conn->outgoing.size()) ==
 		-1) {
 		log_errno(LogLevel::Error, "write");
 		conn->want_close = true;
-		return;
+		return false;
 	}
 
 	buffer_clear(&conn->outgoing);
 	conn->want_write = false;
 	conn->want_close = false;
+	return true;
 }
 
-static void handle_write_nonblocking(Conn *conn) {
+static bool handle_write_nonblocking(Conn *conn) {
+	bool made_progress = false;
 	while (!conn->outgoing.empty()) {
 		ssize_t bytes_written =
 			write(conn->fd, conn->outgoing.bytes(), conn->outgoing.size());
 		if (bytes_written > 0) {
+			made_progress = true;
 			buffer_consume(&conn->outgoing, (size_t)bytes_written);
 			continue;
 		}
@@ -233,22 +239,22 @@ static void handle_write_nonblocking(Conn *conn) {
 		}
 
 		if (bytes_written == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-			return;
+			return made_progress;
 		}
 
 		log_errno(LogLevel::Error, "write");
 		conn->want_close = true;
-		return;
+		return made_progress;
 	}
 
 	conn->want_write = false;
 	conn->want_close = false;
+	return made_progress;
 }
 
-void handle_write(Conn *conn, IoMode io_mode) {
+bool handle_write(Conn *conn, IoMode io_mode) {
 	if (io_mode == IoMode::NonBlocking) {
-		handle_write_nonblocking(conn);
-	} else {
-		handle_write_blocking(conn);
+		return handle_write_nonblocking(conn);
 	}
+	return handle_write_blocking(conn);
 }

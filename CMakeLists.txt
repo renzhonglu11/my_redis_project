@@ -7,35 +7,37 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(PORT "6380" CACHE STRING "Default port for run-* targets")
+set(REDIS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 add_library(redis_common STATIC
-	buffer.cpp
-	connection.cpp
-	io.cpp
-	kv_store.cpp
-	protocol.cpp
-	server_request.cpp
-	hashtable.cpp
-	logger.cpp
-	avl.cpp
-	zset.cpp
+	src/buffer.cpp
+	src/connection.cpp
+	src/io.cpp
+	src/kv_store.cpp
+	src/protocol.cpp
+	src/server_request.cpp
+	src/server_data.cpp
+	src/hashtable.cpp
+	src/logger.cpp
+	src/avl.cpp
+	src/zset.cpp
 )
-target_include_directories(redis_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(redis_common PUBLIC ${REDIS_SOURCE_DIR})
 target_compile_options(redis_common PRIVATE -Wall -Wextra -pedantic)
 
-add_executable(server server.cpp)
+add_executable(server src/server.cpp)
 target_link_libraries(server PRIVATE redis_common)
 target_compile_options(server PRIVATE -Wall -Wextra -pedantic)
 
-add_executable(client client.cpp)
+add_executable(client src/client.cpp)
 target_link_libraries(client PRIVATE redis_common)
 target_compile_options(client PRIVATE -Wall -Wextra -pedantic)
 
-add_executable(pipeline_client pipeline_client.cpp)
+add_executable(pipeline_client src/pipeline_client.cpp)
 target_link_libraries(pipeline_client PRIVATE redis_common)
 target_compile_options(pipeline_client PRIVATE -Wall -Wextra -pedantic)
 
-add_executable(kv_client kv_client.cpp)
+add_executable(kv_client src/kv_client.cpp)
 target_link_libraries(kv_client PRIVATE redis_common)
 target_compile_options(kv_client PRIVATE -Wall -Wextra -pedantic)
 

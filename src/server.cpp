@@ -15,6 +15,8 @@
 
 #include "connection.h"
 #include "logger.h"
+#include "server_data.h"
+#include "utils.h"
 
 #define DEFAULT_PORT 6380
 #define BACKLOG 128
@@ -22,6 +24,64 @@
 static const IoMode IO_MODE = IoMode::NonBlocking;
 
 static volatile sig_atomic_t keep_running = 1;
+
+const uint64_t k_idle_timeout_msec = 5 * 1000; // 5 seconds
+
+static void conn_register_timer(Conn *conn) {
+	conn->last_active_ms = get_monotonic_msec();
+	dlist_insert_before(&g_data.idle_list, &conn->idle_node);
+}
+
+static void conn_mark_active(Conn *conn) {
+	conn->last_active_ms = get_monotonic_msec();
+	dlist_detach(&conn->idle_node);
+	dlist_insert_before(&g_data.idle_list, &conn->idle_node);
+}
+
+static void conn_destroy(Conn *conn) {
+	if (conn == NULL) {
+		return;
+	}
+
+	if (conn->fd >= 0) {
+		if (static_cast<size_t>(conn->fd) < g_data.fd2conn.size()) {
+			g_data.fd2conn[conn->fd] = NULL;
+		}
+		(void)close(conn->fd);
+	}
+	if (conn->idle_node.prev != NULL && conn->idle_node.next != NULL) {
+		dlist_detach(&conn->idle_node);
+	}
+	delete conn;
+}
+
+static int32_t next_timer_ms() {
+	if (dlist_empty(&g_data.idle_list)) {
+		return -1; // no timers, no timeouts
+	}
+
+	uint64_t now_ms = get_monotonic_msec();
+	Conn *conn = container_of(g_data.idle_list.next, Conn, idle_node);
+	uint64_t next_ms = conn->last_active_ms + k_idle_timeout_msec;
+	if (next_ms <= now_ms) {
+		return 0; // missed?
+	}
+	return (int32_t)(next_ms - now_ms);
+}
+
+static void process_timers() {
+	uint64_t now_ms = get_monotonic_msec();
+	while (!dlist_empty(&g_data.idle_list)) {
+		Conn *conn = container_of(g_data.idle_list.next, Conn, idle_node);
+		uint64_t next_ms = conn->last_active_ms + k_idle_timeout_msec;
+		if (next_ms > now_ms) {
+			break; // not expired
+		}
+
+		fprintf(stderr, "removing idle connection: %d\n", conn->fd);
+		conn_destroy(conn);
+	}
+}
 
 static void handle_signal(int signal_number) {
 	(void)signal_number;
@@ -95,28 +155,15 @@ static Conn *connection_new(int client_fd, const char *client_ip,
 	conn->want_read = true;
 	conn->want_write = false;
 	conn->want_close = false;
+	dlist_init(&conn->idle_node);
+	conn_register_timer(conn);
 
 	log_message(LogLevel::Info, "client connected: fd=%d peer=%s:%d", client_fd,
 				client_ip, client_port);
 	return conn;
 }
 
-static void connection_close(std::vector<Conn *> &fd2conn, Conn *conn) {
-	if (conn == NULL) {
-		return;
-	}
-
-	if (conn->fd >= 0) {
-		if ((size_t)conn->fd < fd2conn.size()) {
-			fd2conn[conn->fd] = NULL;
-		}
-		close(conn->fd);
-	}
-
-	delete conn;
-}
-
-static int accept_new_connection(int server_fd, std::vector<Conn *> &fd2conn) {
+static int accept_new_connection(int server_fd) {
 	struct sockaddr_in client_address;
 	socklen_t client_address_len = sizeof(client_address);
 
@@ -144,11 +191,11 @@ static int accept_new_connection(int server_fd, std::vector<Conn *> &fd2conn) {
 		client_ip[sizeof(client_ip) - 1] = '\0';
 	}
 
-	if ((size_t)client_fd >= fd2conn.size()) {
-		fd2conn.resize(client_fd + 1);
+	if (static_cast<size_t>(client_fd) >= g_data.fd2conn.size()) {
+		g_data.fd2conn.resize(client_fd + 1);
 	}
 
-	fd2conn[client_fd] =
+	g_data.fd2conn[client_fd] =
 		connection_new(client_fd, client_ip, ntohs(client_address.sin_port));
 	return 0;
 }
@@ -158,7 +205,6 @@ static struct pollfd initialize_pollfd(const Conn &conn) {
 }
 
 static void event_loop(int server_fd) {
-	std::vector<Conn *> fd2conn;
 	std::vector<struct pollfd> poll_args;
 
 	while (keep_running) {
@@ -172,7 +218,7 @@ static void event_loop(int server_fd) {
 		server_pfd.revents = 0;
 		poll_args.push_back(server_pfd);
 
-		for (Conn *conn : fd2conn) {
+		for (Conn *conn : g_data.fd2conn) {
 			if (conn == NULL) {
 				continue;
 			}
@@ -188,8 +234,10 @@ static void event_loop(int server_fd) {
 
 			poll_args.push_back(pfd);
 		}
+
+		int32_t timeout_ms = next_timer_ms();
 		// poll_args内有server_fd和所有活跃连接的fd，poll会监视这些fd的事件
-		int rv = poll(poll_args.data(), poll_args.size(), -1);
+		int rv = poll(poll_args.data(), poll_args.size(), timeout_ms);
 		if (rv == -1) {
 			if (errno == EINTR) {
 				continue;
@@ -199,18 +247,18 @@ static void event_loop(int server_fd) {
 		}
 
 		if (poll_args[0].revents & POLLIN) {
-			if (accept_new_connection(server_fd, fd2conn) == -1) {
+			if (accept_new_connection(server_fd) == -1) {
 				break;
 			}
 		}
 
 		for (size_t i = 1; i < poll_args.size(); ++i) {
 			int fd = poll_args[i].fd;
-			if (fd < 0 || (size_t)fd >= fd2conn.size()) {
+			if (fd < 0 || static_cast<size_t>(fd) >= g_data.fd2conn.size()) {
 				continue;
 			}
 
-			Conn *conn = fd2conn[fd];
+			Conn *conn = g_data.fd2conn[fd];
 			if (conn == NULL) {
 				continue;
 			}
@@ -219,23 +267,29 @@ static void event_loop(int server_fd) {
 			if (ready & (POLLERR | POLLHUP | POLLNVAL)) {
 				conn->want_close = true;
 			}
+
+			bool made_progress = false;
 			if (!conn->want_close && (ready & POLLIN)) {
-				handle_read(conn, IO_MODE);
+				made_progress |= handle_read(conn, IO_MODE);
 			}
 			if (!conn->want_close && (ready & POLLOUT)) {
-				handle_write(conn, IO_MODE);
+				made_progress |= handle_write(conn, IO_MODE);
+			}
+			if (!conn->want_close && made_progress) {
+				conn_mark_active(conn);
 			}
 			if (conn->want_close) {
 				log_message(LogLevel::Info, "client disconnected: fd=%d",
 							conn->fd);
-				connection_close(fd2conn, conn);
+				conn_destroy(conn);
 			}
 		}
 		// read, write完后，下个poll()会继续监视这些fd的事件，直到连接关闭
+		process_timers();
 	}
 
-	for (Conn *conn : fd2conn) {
-		connection_close(fd2conn, conn);
+	for (Conn *conn : g_data.fd2conn) {
+		conn_destroy(conn);
 	}
 }
 
