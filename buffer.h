@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include <cassert>
+
 struct Buffer {
 	uint8_t *buffer_begin = NULL;
 	uint8_t *buffer_end = NULL;
@@ -34,6 +36,16 @@ struct Buffer {
 	}
 
 	bool empty() const { return size() == 0; }
+
+	uint8_t &operator[](size_t index) {
+		assert(index < size());
+		return data_begin[index];
+	}
+
+	const uint8_t &operator[](size_t index) const {
+		assert(index < size());
+		return data_begin[index];
+	}
 
 	bool resize(size_t len);
 

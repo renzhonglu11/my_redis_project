@@ -18,6 +18,7 @@ add_library(redis_common STATIC
 	hashtable.cpp
 	logger.cpp
 	avl.cpp
+	zset.cpp
 )
 target_include_directories(redis_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(redis_common PRIVATE -Wall -Wextra -pedantic)

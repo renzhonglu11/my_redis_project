@@ -21,3 +21,9 @@ target_link_libraries(avl_test PRIVATE redis_common)
 target_compile_options(avl_test PRIVATE -Wall -Wextra -pedantic)
 
 add_test(NAME avl_test COMMAND avl_test)
+
+add_executable(zset_test zset_test.cpp)
+target_link_libraries(zset_test PRIVATE redis_common)
+target_compile_options(zset_test PRIVATE -Wall -Wextra -pedantic)
+
+add_test(NAME zset_test COMMAND zset_test)
