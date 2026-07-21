@@ -65,3 +65,53 @@ Znode,Zset:
              ↑              ↑
           哈希表索引       AVL 树索引
 ```
+
+## server理解
+
+```text
+第一步：服务器拥有连接
+
+fd2conn:
+[null, null, null, null, Conn A, null, null, Conn B]
+
+
+第二步：根据连接状态构造 poll_args
+
+poll_args:
+[
+  {listen_fd, POLLIN},
+  {4, POLLIN | POLLERR},
+  {7, POLLOUT | POLLERR}
+]
+
+
+第三步：调用 poll()
+
+poll(poll_args.data(), poll_args.size(), timeout_ms)
+
+
+第四步：内核填写 revents
+
+Client A 发来数据：
+
+poll_args[1].revents = POLLIN
+
+
+第五步：找到对应 Conn
+
+conn = fd2conn[poll_args[1].fd]
+     = fd2conn[4]
+     = Conn A
+
+
+第六步：处理读取
+
+handle_read(conn)
+```
+
+一句话理解：
+
+> `fd2conn` 是服务器长期保存的“连接数据库”，而 `poll_args` 是每一轮临时生成的“本轮要交给 `poll()` 监视的 socket 清单”。
+
+[1]: https://build-your-own.org/redis/12/12_server.cpp.htm "redis/12/12_server.cpp | Build Your Own Redis with
+C/C++"

@@ -69,9 +69,9 @@ Valgrind is ~10-50x slower — fine for unit tests, not for the server.
 ASan also catches stack/global buffer overflows that valgrind misses.
 
 ```bash
-clang++ -std=c++17 -I. -fsanitize=address,undefined \
+clang++ -std=c++17 -Isrc -fsanitize=address,undefined \
         -fno-sanitize-recover=undefined -g -O1 \
-        tests/zset_test.cpp avl.cpp hashtable.cpp -o /tmp/zset_test_asan
+        tests/zset_test.cpp src/avl.cpp src/hashtable.cpp -o /tmp/zset_test_asan
 ASAN_OPTIONS=detect_leaks=1 /tmp/zset_test_asan
 ```
 
@@ -80,11 +80,10 @@ apply to the whole project, not just hand-compiled binaries.
 
 ## Project notes
 
-- **`zset.cpp` is not yet in the `redis_common` library** (see `CMakeLists.txt`).
-  `znode_new` is `static`, and `tests/zset_test.cpp` reaches it by
-  `#include "zset.cpp"` directly. When `zset.cpp` is added to the library,
-  remove the `#include` and link normally instead.
-- **`ZNode::name` is a `char name[0]` flexible array** (`zset.h`), which is a C
+- `zset.cpp` is part of `redis_common`. `znode_new` is still `static`, so
+  `tests/zset_test.cpp` includes the implementation directly to test private
+  helpers.
+- **`ZNode::name` is a `char name[0]` flexible array** (`src/zset.h`), which is a C
   extension. `-pedantic` warns `ISO C++ forbids zero-size array`. Non-fatal
   today; wrap the struct in `#pragma GCC diagnostic ignored "-Wpedantic"` if it
   becomes noise.

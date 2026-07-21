@@ -1,9 +1,8 @@
 // Tests for the zset module.
 //
 // znode_new is a static (file-private) helper, so this translation unit
-// #include's zset.cpp directly to reach it, rather than linking zset.cpp as a
-// library object. zset.cpp is not (yet) part of the redis_common library, so
-// this causes no duplicate symbols.
+// includes zset.cpp directly to exercise the private implementation details.
+// The linker only pulls the other required objects from redis_common.
 #include "zset.cpp"
 
 #include <cstdio>
